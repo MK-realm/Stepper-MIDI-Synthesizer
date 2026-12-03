@@ -2,12 +2,12 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : MIDI-синтезатор на ЧЕТЫРЕХ шаговых двигателях
+  * @brief          : MIDI synthesizer on FOUR stepper motors
   *                   X.STEP = PA6 (TIM3_CH1)
   *                   Y.STEP = PA7 (TIM14_CH1)
   *                   Z.STEP = PC3 (TIM2 Interrupt)
   *                   A.STEP = PA3 (TIM5_CH4)
-  *                   ENABLE = PC6 (активный LOW, общий для всех драйверов)
+  *                   ENABLE = PC6 (active LOW, shared by all drivers)
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -27,7 +27,7 @@
 #define MAX_FREQ  2000.0f
 #define OCTAVE_SHIFT -12
 
-// ПИНЫ STEP
+// STEP PINS
 #define STEP_X_PIN  GPIO_PIN_6   // PA6 — TIM3_CH1
 #define STEP_X_PORT GPIOA
 #define STEP_Y_PIN  GPIO_PIN_7   // PA7 — TIM14_CH1
@@ -37,18 +37,18 @@
 #define STEP_A_PIN  GPIO_PIN_3   // PA3 — TIM5_CH4
 #define STEP_A_PORT GPIOA
 
-// ПИН ENABLE (активный LOW)
+// ENABLE pin (active LOW)
 #define EN_PIN      GPIO_PIN_6   // PC6 — ENABLE
 #define EN_PORT     GPIOC
-#define EN_ON()     HAL_GPIO_WritePin(EN_PORT, EN_PIN, GPIO_PIN_RESET)   // LOW = включить
-#define EN_OFF()    HAL_GPIO_WritePin(EN_PORT, EN_PIN, GPIO_PIN_SET)     // HIGH = выключить
+#define EN_ON()     HAL_GPIO_WritePin(EN_PORT, EN_PIN, GPIO_PIN_RESET)   // LOW = enabled
+#define EN_OFF()    HAL_GPIO_WritePin(EN_PORT, EN_PIN, GPIO_PIN_SET)     // HIGH = disabled
 /* USER CODE END PD */
 
 /* Private variables ---------------------------------------------------------*/
-TIM_HandleTypeDef htim2;   // Для Z.STEP (PC3)
-TIM_HandleTypeDef htim3;   // Для X.STEP (PA6)
-TIM_HandleTypeDef htim5;   // Для A.STEP (PA3)
-TIM_HandleTypeDef htim14;  // Для Y.STEP (PA7)
+TIM_HandleTypeDef htim2;   // For Z.STEP (PC3)
+TIM_HandleTypeDef htim3;   // For X.STEP (PA6)
+TIM_HandleTypeDef htim5;   // For A.STEP (PA3)
+TIM_HandleTypeDef htim14;  // For Y.STEP (PA7)
 
 /* USER CODE BEGIN PV */
 uint32_t timer_clock = 0;
@@ -66,7 +66,7 @@ float target_freq_2 = 0.0f, current_freq_2 = 0.0f;
 float target_freq_3 = 0.0f, current_freq_3 = 0.0f;
 float target_freq_4 = 0.0f, current_freq_4 = 0.0f;
 
-// Флаг состояния ENABLE
+// ENABLE state flag
 uint8_t en_enabled = 0;
 /* USER CODE END PV */
 
@@ -94,7 +94,7 @@ int main(void)
 {
   HAL_Init();
   SystemClock_Config();
-  
+
   UpdateTimerClocks();
 
   MX_GPIO_Init();
@@ -104,12 +104,12 @@ int main(void)
   MX_TIM5_Init();
   MX_USB_DEVICE_Init();
 
-  // Запуск аппаратных PWM
+  // Start hardware PWM channels
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);
   HAL_TIM_PWM_Start(&htim14, TIM_CHANNEL_1);
   HAL_TIM_PWM_Start(&htim5, TIM_CHANNEL_4);
-  
-  // Запуск таймера прерываний для Z
+
+  // Start the interrupt timer for Z
   HAL_TIM_Base_Start_IT(&htim2);
 
   SetFrequency(0);
@@ -117,14 +117,14 @@ int main(void)
   SetFrequency3(0);
   SetFrequency4(0);
 
-  // Изначально двигатели ВЫКЛЮЧЕНЫ — не шумят
+  // Motors are DISABLED initially — no idle noise
   EN_OFF();
   en_enabled = 0;
 
   while (1)
   {
     UpdateGlissando();
-    UpdateEnableState();   // < Управление ENABLE
+    UpdateEnableState();   // < ENABLE control
     HAL_Delay(5);
   }
 }
@@ -269,7 +269,7 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Alternate = 0;
   HAL_GPIO_Init(STEP_Z_PORT, &GPIO_InitStruct);
 
-  /* PC6 - ENABLE (активный LOW) */
+  /* PC6 - ENABLE (active LOW) */
   GPIO_InitStruct.Pin = EN_PIN;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
@@ -285,30 +285,30 @@ void UpdateTimerClocks(void) {
     HAL_RCC_GetClockConfig(&clkCfg, &latency);
     timer_clock = HAL_RCC_GetPCLK1Freq();
     if (clkCfg.APB1CLKDivider != RCC_HCLK_DIV1) {
-        timer_clock *= 2U; 
+        timer_clock *= 2U;
     }
 }
 
 //-----------------------------------------------------------
-//  УПРАВЛЕНИЕ ENABLE — включаем только когда есть активные ноты
+//  ENABLE CONTROL — enable drivers only when a note is active
 //-----------------------------------------------------------
 void UpdateEnableState(void) {
-    // Проверяем, есть ли хоть одна активная нота
+    // Check if at least one note is active
     uint8_t any_note_active = note1_active || note2_active || note3_active || note4_active;
 
     if (any_note_active && !en_enabled) {
-        // Включаем драйверы (LOW)
+        // Enable drivers (LOW)
         EN_ON();
         en_enabled = 1;
     } else if (!any_note_active && en_enabled) {
-        // Выключаем драйверы (HIGH) — двигатели не шумят
+        // Disable drivers (HIGH) — motors stay silent
         EN_OFF();
         en_enabled = 0;
     }
 }
 
 //-----------------------------------------------------------
-//  ОБРАБОТЧИК ПРЕРЫВАНИЙ TIM2 (для Z.STEP)
+//  TIM2 INTERRUPT HANDLER (for Z.STEP)
 //-----------------------------------------------------------
 void TIM2_IRQHandler(void) {
     HAL_TIM_IRQHandler(&htim2);
@@ -323,7 +323,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
 }
 
 //-----------------------------------------------------------
-//  УСТАНОВКА ЧАСТОТ (без изменений)
+//  FREQUENCY SETTING (unchanged)
 //-----------------------------------------------------------
 void SetFrequency(float frequency) {
     if (frequency < 1.0f) { __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 0); return; }
